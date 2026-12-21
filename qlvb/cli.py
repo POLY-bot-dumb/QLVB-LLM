@@ -6,12 +6,13 @@ import datetime as dt
 import getpass
 import hashlib
 import json
+import sys
 from pathlib import Path
 
 import cv2
 
 from . import __version__
-from .extract import extract
+from .extract import OcrError, check_ocr, extract
 from .preprocess import clean_page_full, load_pages
 from .render import load_config, render_docx, render_pdf
 
@@ -21,8 +22,8 @@ def sha256(p: str | Path) -> str:
 
 
 def process(src: str, out_dir: str = "output", signature: str | None = None, stamp: str | None = None,
-            engine: str = "auto", fields_json: str | None = None, config: str | None = None,
-            model: str | None = None, save_clean: bool = True) -> dict:
+            engine: str = "tesseract", fields_json: str | None = None, config: str | None = None,
+            save_clean: bool = True) -> dict:
     cfg = load_config(config)
     src_p = Path(src)
     out = Path(out_dir); out.mkdir(parents=True, exist_ok=True)
@@ -41,7 +42,7 @@ def process(src: str, out_dir: str = "output", signature: str | None = None, sta
     if fields_json:
         data = json.loads(Path(fields_json).read_text(encoding="utf-8"))
     else:
-        data = extract(cleaned, engine=engine, model=model)
+        data = extract(cleaned, engine=engine)
     (out / f"{stem}_truong.json").write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
     note = f"Bản số hoá bằng QLVB LLM {__version__} từ '{src_p.name}' lúc {dt.datetime.now():%d/%m/%Y %H:%M}"
@@ -70,15 +71,24 @@ def main(argv=None):
     ap.add_argument("-o", "--out", default="output")
     ap.add_argument("--chu-ky", help="ảnh chữ ký (PNG/JPG) của người có thẩm quyền ký")
     ap.add_argument("--dau", help="ảnh con dấu (PNG) của cơ quan")
-    ap.add_argument("--engine", choices=["auto", "claude", "tesseract"], default="auto")
-    ap.add_argument("--model", help="model Claude, mặc định claude-sonnet-5-5")
+    # "auto" giữ lại để tương thích lệnh cũ, đều dùng Tesseract
+    ap.add_argument("--engine", choices=["tesseract", "auto"], default="tesseract",
+                    help="bộ nhận dạng chữ (offline): tesseract")
     ap.add_argument("--truong", help="file JSON các trường đã có sẵn (bỏ qua bước nhận dạng)")
     ap.add_argument("--config", help="file thể thức JSON khác")
+    for st in (sys.stdout, sys.stderr):  # console Windows CP1252 không in được tiếng Việt
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8", errors="replace")
     a = ap.parse_args(argv)
     if a.dau and not a.chu_ky:
         ap.error("Chỉ đóng dấu khi có chữ ký (--chu-ky).")
+    if not a.truong:
+        try:
+            check_ocr()
+        except OcrError as e:
+            ap.exit(2, f"Lỗi: {e}\n")
     for f in a.inputs:
-        log = process(f, a.out, a.chu_ky, a.dau, a.engine, a.truong, a.config, a.model)
+        log = process(f, a.out, a.chu_ky, a.dau, a.engine, a.truong, a.config)
         print(f"✔ {f} → {log['ket_qua']['docx']} | {log['ket_qua']['pdf']} | nghiêng {[i['goc_nghieng_do'] for i in log['tien_xu_ly']]}°")
 
 

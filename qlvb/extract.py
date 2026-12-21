@@ -1,15 +1,15 @@
-"""Nhận dạng chữ + tách các thành phần thể thức bằng LLM (Claude vision).
+"""Nhận dạng chữ tiếng Việt bằng Tesseract (chạy offline, không cần khoá API).
 
-Có thể thay bằng Tesseract (chỉ ra văn bản thô) khi không có khoá API.
+Tesseract chỉ ra văn bản thô: toàn bộ chữ được đưa vào phần nội dung để người dùng soát lại,
+hoặc sửa file *_truong.json rồi xuất lại bằng --truong.
 """
 from __future__ import annotations
 
-import base64
-import json
 import os
 import re
+import shutil
+from pathlib import Path
 
-import cv2
 import numpy as np
 
 FIELDS = [
@@ -18,74 +18,54 @@ FIELDS = [
     "ho_ten_nguoi_ky", "noi_nhan",
 ]
 
-PROMPT = """Bạn là chuyên viên văn thư. Các ảnh sau là các trang của MỘT văn bản đã được làm sạch
-(có thể còn vết nhòe, chữ mờ). Chữ in đã chuyển sang đen trắng; dấu đỏ, chữ ký và bút phê mực màu
-được giữ nguyên màu. Không chép chữ trong con dấu, dấu "CÔNG VĂN ĐẾN" hay bút phê vào nội dung văn bản. Hãy đọc chính xác từng chữ tiếng Việt và trả về DUY NHẤT một JSON
-với các khoá sau (thiếu thì để chuỗi rỗng hoặc mảng rỗng, KHÔNG được bịa nội dung):
-
-{
-  "co_quan_chu_quan": "tên cơ quan chủ quản (nếu có)",
-  "co_quan_ban_hanh": "tên cơ quan ban hành",
-  "so_ky_hieu": "ví dụ 12/2026/NĐ-CP (không kèm chữ 'Số:')",
-  "dia_danh": "ví dụ Hà Nội",
-  "ngay_thang_nam": "dạng dd/mm/yyyy",
-  "ten_loai": "ví dụ NGHỊ ĐỊNH, QUYẾT ĐỊNH, THÔNG TƯ, CÔNG VĂN (rỗng nếu là công văn)",
-  "trich_yeu": "trích yếu nội dung",
-  "can_cu": ["mỗi dòng căn cứ một phần tử"],
-  "noi_dung": ["mỗi đoạn một phần tử; giữ nguyên 'Điều 1.', 'Chương I', '1.', 'a)'"],
-  "chuc_vu_nguoi_ky": "ví dụ BỘ TRƯỞNG",
-  "quyen_han_ky": "TM., KT., TL., TUQ., Q. ... kèm tập thể/người đứng đầu nếu có, ví dụ 'KT. BỘ TRƯỞNG'",
-  "ho_ten_nguoi_ky": "họ tên người ký",
-  "noi_nhan": ["mỗi nơi nhận một phần tử, bỏ dấu '-' đầu dòng"],
-  "co_chu_ky": true/false (có nét chữ ký ở phần người ký),
-  "co_dau": true/false (có con dấu của cơ quan ban hành),
-  "ghi_chu_ngoai_van_ban": ["dấu 'Công văn đến', số đến, bút phê viết tay... nếu có, ghi nguyên văn"],
-  "do_tin_cay": "cao | trung_binh | thap",
-  "cho_khong_doc_duoc": ["mô tả các chỗ chữ không đọc chắc chắn"]
-}
-Chữ nào không đọc được thì ghi [không rõ] tại chỗ đó."""
+# nơi cài mặc định trên Windows khi tesseract.exe không nằm trong PATH
+_WIN_CANDIDATES = [
+    Path(os.getenv("LOCALAPPDATA", "")) / "Programs" / "Tesseract-OCR" / "tesseract.exe",
+    Path(os.getenv("ProgramFiles", r"C:\Program Files")) / "Tesseract-OCR" / "tesseract.exe",
+    Path(os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Tesseract-OCR" / "tesseract.exe",
+]
 
 
-def _b64_png(img: np.ndarray, max_side: int = 2000) -> str:
-    s = max_side / max(img.shape[:2])
-    if s < 1:
-        img = cv2.resize(img, None, fx=s, fy=s, interpolation=cv2.INTER_AREA)
-    ok, buf = cv2.imencode(".png", img)
-    return base64.b64encode(buf.tobytes()).decode()
+class OcrError(RuntimeError):
+    """Thiếu Tesseract / pytesseract / gói tiếng Việt."""
 
 
-def _parse_json(text: str) -> dict:
-    m = re.search(r"\{.*\}", text, re.S)
-    if not m:
-        raise ValueError("LLM không trả về JSON")
-    data = json.loads(m.group(0))
-    for k in FIELDS:
-        data.setdefault(k, [] if k in ("can_cu", "noi_dung", "noi_nhan") else "")
-    return data
+def find_tesseract() -> str | None:
+    """Đường dẫn tesseract: biến TESSERACT_CMD, PATH, rồi các thư mục cài mặc định."""
+    env = os.getenv("TESSERACT_CMD")
+    if env and Path(env).is_file():
+        return env
+    found = shutil.which("tesseract")
+    if found:
+        return found
+    for c in _WIN_CANDIDATES:
+        if c.is_file():
+            return str(c)
+    return None
 
 
-def extract_with_claude(pages: list[np.ndarray], model: str | None = None) -> dict:
-    import anthropic
-
-    client = anthropic.Anthropic()  # đọc ANTHROPIC_API_KEY
-    content = [
-        {"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": _b64_png(p)}}
-        for p in pages
-    ]
-    content.append({"type": "text", "text": PROMPT})
-    msg = client.messages.create(
-        model=model or os.getenv("QLVB_MODEL", "claude-sonnet-5-5"),
-        max_tokens=8000,
-        messages=[{"role": "user", "content": content}],
-    )
-    text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
-    return _parse_json(text)
+def check_ocr(lang: str = "vie") -> None:
+    """Kiểm tra sớm, trước khi xử lý ảnh, để báo lỗi ngắn gọn."""
+    try:
+        import pytesseract
+    except ImportError as e:
+        raise OcrError("Thiếu gói pytesseract: chạy 'pip install -r requirements.txt'.") from e
+    cmd = find_tesseract()
+    if not cmd:
+        raise OcrError("Không tìm thấy Tesseract. Cài Tesseract (kèm gói tiếng Việt 'vie') "
+                       "hoặc đặt biến TESSERACT_CMD trỏ tới tesseract.exe.")
+    pytesseract.pytesseract.tesseract_cmd = cmd
+    langs = pytesseract.get_languages(config="")
+    if lang not in langs:
+        raise OcrError(f"Tesseract tại '{cmd}' chưa có gói ngôn ngữ '{lang}' "
+                       f"(đang có: {', '.join(langs)}). Tải {lang}.traineddata vào thư mục tessdata.")
 
 
 def extract_with_tesseract(pages: list[np.ndarray]) -> dict:
-    """Dự phòng: chỉ OCR thô, đưa cả vào phần nội dung để người dùng tự chỉnh."""
+    """OCR thô, đưa cả vào phần nội dung để người dùng tự chỉnh."""
     import pytesseract
 
+    check_ocr()
     # bỏ dấu/chữ ký màu (lấy kênh sáng nhất) trước khi OCR
     text = "\n".join(pytesseract.image_to_string(p.max(axis=2) if p.ndim == 3 else p, lang="vie")
                      for p in pages)
@@ -97,7 +77,5 @@ def extract_with_tesseract(pages: list[np.ndarray]) -> dict:
     return data
 
 
-def extract(pages: list[np.ndarray], engine: str = "auto", model: str | None = None) -> dict:
-    if engine == "claude" or (engine == "auto" and os.getenv("ANTHROPIC_API_KEY")):
-        return extract_with_claude(pages, model)
+def extract(pages: list[np.ndarray], engine: str = "tesseract") -> dict:
     return extract_with_tesseract(pages)

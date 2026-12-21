@@ -3,5 +3,5 @@ opencv-python-headless>=4.9
 pymupdf>=1.24
 python-docx>=1.1
 Pillow>=10
-anthropic>=0.40
-# tuỳ chọn: pytesseract (cần cài Tesseract + gói tiếng Việt "vie")
+pytesseract>=0.3.10
+# cần cài thêm chương trình Tesseract OCR kèm gói tiếng Việt "vie"
