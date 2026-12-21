@@ -1,0 +1,16 @@
+{
+  "_ghi_chu": "Thể thức trình bày. Mặc định theo thể thức hành chính hiện hành (khổ A4, Times New Roman). Sửa file này khi văn bản hướng dẫn Luật VBQPPL số 32/2026/QH16 quy định khác.",
+  "kho_giay": "A4",
+  "le_mm": {"tren": 20, "duoi": 20, "trai": 30, "phai": 15},
+  "font": "Times New Roman",
+  "co_chu": {
+    "co_quan_chu_quan": 13, "co_quan_ban_hanh": 13, "quoc_hieu": 12, "tieu_ngu": 14,
+    "so_ky_hieu": 13, "dia_danh_ngay": 14, "ten_loai": 14, "trich_yeu": 14,
+    "noi_dung": 14, "chuc_vu": 14, "ho_ten": 14, "noi_nhan_tieu_de": 12, "noi_nhan": 11
+  },
+  "noi_dung": {"thut_dau_dong_cm": 1.27, "cach_doan_pt": 6, "gian_dong": 1.15},
+  "quoc_hieu": "CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM",
+  "tieu_ngu": "Độc lập - Tự do - Hạnh phúc",
+  "dau": {"duong_kinh_mm": 36, "de_len_chu_ky_ty_le": 0.33},
+  "chu_ky": {"rong_mm": 40}
+}
