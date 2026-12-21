@@ -19,7 +19,8 @@ FIELDS = [
 ]
 
 PROMPT = """Bạn là chuyên viên văn thư. Các ảnh sau là các trang của MỘT văn bản đã được làm sạch
-(có thể còn vết nhòe, chữ mờ). Hãy đọc chính xác từng chữ tiếng Việt và trả về DUY NHẤT một JSON
+(có thể còn vết nhòe, chữ mờ). Chữ in đã chuyển sang đen trắng; dấu đỏ, chữ ký và bút phê mực màu
+được giữ nguyên màu. Không chép chữ trong con dấu, dấu "CÔNG VĂN ĐẾN" hay bút phê vào nội dung văn bản. Hãy đọc chính xác từng chữ tiếng Việt và trả về DUY NHẤT một JSON
 với các khoá sau (thiếu thì để chuỗi rỗng hoặc mảng rỗng, KHÔNG được bịa nội dung):
 
 {
@@ -36,6 +37,9 @@ với các khoá sau (thiếu thì để chuỗi rỗng hoặc mảng rỗng, KH
   "quyen_han_ky": "TM., KT., TL., TUQ., Q. ... kèm tập thể/người đứng đầu nếu có, ví dụ 'KT. BỘ TRƯỞNG'",
   "ho_ten_nguoi_ky": "họ tên người ký",
   "noi_nhan": ["mỗi nơi nhận một phần tử, bỏ dấu '-' đầu dòng"],
+  "co_chu_ky": true/false (có nét chữ ký ở phần người ký),
+  "co_dau": true/false (có con dấu của cơ quan ban hành),
+  "ghi_chu_ngoai_van_ban": ["dấu 'Công văn đến', số đến, bút phê viết tay... nếu có, ghi nguyên văn"],
   "do_tin_cay": "cao | trung_binh | thap",
   "cho_khong_doc_duoc": ["mô tả các chỗ chữ không đọc chắc chắn"]
 }
@@ -82,7 +86,9 @@ def extract_with_tesseract(pages: list[np.ndarray]) -> dict:
     """Dự phòng: chỉ OCR thô, đưa cả vào phần nội dung để người dùng tự chỉnh."""
     import pytesseract
 
-    text = "\n".join(pytesseract.image_to_string(p, lang="vie") for p in pages)
+    # bỏ dấu/chữ ký màu (lấy kênh sáng nhất) trước khi OCR
+    text = "\n".join(pytesseract.image_to_string(p.max(axis=2) if p.ndim == 3 else p, lang="vie")
+                     for p in pages)
     paras = [p.strip() for p in re.split(r"\n\s*\n", text) if p.strip()]
     data = {k: [] if k in ("can_cu", "noi_dung", "noi_nhan") else "" for k in FIELDS}
     data["noi_dung"] = paras

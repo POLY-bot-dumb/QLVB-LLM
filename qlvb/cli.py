@@ -12,7 +12,7 @@ import cv2
 
 from . import __version__
 from .extract import extract
-from .preprocess import clean_page, load_pages
+from .preprocess import clean_page_full, load_pages
 from .render import load_config, render_docx, render_pdf
 
 
@@ -31,10 +31,12 @@ def process(src: str, out_dir: str = "output", signature: str | None = None, sta
     pages = load_pages(src_p)
     cleaned, infos = [], []
     for i, pg in enumerate(pages, 1):
-        c, info = clean_page(pg)
-        cleaned.append(c); infos.append(info)
+        r = clean_page_full(pg)
+        # AI đọc bản giữ dấu: chữ đã làm sạch + dấu đỏ, chữ ký, bút phê còn nguyên màu
+        cleaned.append(r["giu_dau"]); infos.append(r["info"])
         if save_clean:
-            cv2.imencode(".png", c)[1].tofile(str(out / f"{stem}_sach_trang{i}.png"))
+            cv2.imencode(".png", r["chu"])[1].tofile(str(out / f"{stem}_sach_trang{i}.png"))
+            cv2.imencode(".png", r["giu_dau"])[1].tofile(str(out / f"{stem}_giu_dau_trang{i}.png"))
 
     if fields_json:
         data = json.loads(Path(fields_json).read_text(encoding="utf-8"))
